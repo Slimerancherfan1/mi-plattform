@@ -50,6 +50,8 @@ export interface StageDef {
   basisTip: string;
   eaTask: string;
   type: StageWidgetType;
+  contentVersion?: number;
+  updateNote?: string;
 }
 
 export interface ModuleDef {

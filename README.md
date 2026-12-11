@@ -55,3 +55,13 @@ Interaktive 3D-Lernplattform für das Fach Medien & Informatik im Kanton Bern (5
 npm install
 npm run dev
 ```
+
+---
+
+## Website später erweitern &amp; Spielstände behalten
+
+Alle Schüler-Spielstände liegen getrennt im Google Sheet `MI_Plattform_5Kl_Plaenke` und bleiben bei jedem Update zu 100 % erhalten:
+
+- **Schnelle Anpassungen im LP-Cockpit (PIN `5526` → LP-Baukasten):** Texte, Lernziele und Nathin-Tipps ändern, eigene Etappen hinzufügen oder geänderte Etappen mit **«🔄 Als aktualisiert markieren»** (`contentVersion` erhöhen + optionaler Hinweis `updateNote`) für alle Kinder hervorheben.
+- **Grössere Code-Erweiterungen mit Antigravity:** Bei neuen Modulen, Widgets oder Inhalten einfach `contentVersion` auf der jeweiligen Etappe in `src/data/modules.ts` hochzählen und optional `updateNote` setzen.
+- Bestehende Antworten, hochgeladene Dateien, XP, Münzen, Sterne und freigeschaltete Inseln bleiben erhalten – Schülerinnen und Schüler, die schon weiter sind, sehen neue oder aktualisierte Etappen automatisch mit **«✨ NEU»** bzw. **«🔄 UPDATE»** im 3D-HUD, auf den Inselschildern, im Schnell-Menü und im Modul selbst.

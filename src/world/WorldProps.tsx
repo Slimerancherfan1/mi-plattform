@@ -165,7 +165,8 @@ export function StyledBuildingMesh({
   const wallTex = useMemo(() => getProceduralTexture('wall', 2, 2), []);
   const spinnerRef = useRef<THREE.Group>(null);
   const padRef = useRef<THREE.Mesh>(null);
-  const { x, z, rotY, style, wallCol, roofCol, signL1, signL2, actionType, unlocked } = building;
+  const { x, z, rotY, style, wallCol, roofCol, signL1, signL2, actionType, unlocked, hasUpdates } =
+    building;
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
@@ -431,8 +432,14 @@ export function StyledBuildingMesh({
       <SignSprite
         line1={signL1}
         line2={signL2}
-        bgColor={unlocked ? 'rgba(15,23,42,0.88)' : 'rgba(51,65,85,0.85)'}
-        borderColor={unlocked ? '#fbbf24' : '#94a3b8'}
+        bgColor={
+          !unlocked
+            ? 'rgba(51,65,85,0.85)'
+            : hasUpdates
+              ? 'rgba(124,45,18,0.92)'
+              : 'rgba(15,23,42,0.88)'
+        }
+        borderColor={!unlocked ? '#94a3b8' : hasUpdates ? '#f97316' : '#fbbf24'}
         position={[0, 9.5, 0]}
         scale={[9.2, 2.7, 1]}
       />

@@ -31,9 +31,11 @@ import type {
   ToastItem
 } from '../types/state';
 import {
+  getModulePendingUpdates,
   getNowTimeLabel,
   getStudentXpAndRank,
   LEGACY_STORAGE_KEY,
+  mergeModulesWithDefaults,
   STORAGE_KEY
 } from '../utils/progress';
 
@@ -72,12 +74,20 @@ function normalizeStudent(raw: Student, modules: ModuleDef[]): Student {
   const stages: Record<string, StageProgress> = { ...empty.stages };
   if (raw.progress?.stages) {
     Object.entries(raw.progress.stages).forEach(([sid, st]) => {
+      const done = Boolean(st?.done);
       stages[sid] = {
-        done: Boolean(st?.done),
+        done,
         thumb: (st?.thumb || '') as ThumbValue,
         eaText: String(st?.eaText || ''),
         tryOuts: st?.tryOuts || {},
-        data: st?.data || {}
+        data: st?.data || {},
+        completedVersion:
+          typeof st?.completedVersion === 'number'
+            ? st.completedVersion
+            : done
+              ? 1
+              : undefined,
+        completedAt: typeof st?.completedAt === 'string' ? st.completedAt : undefined
       };
     });
   }
@@ -137,10 +147,11 @@ function loadInitialPersisted(): {
     if (rawStr) {
       const parsed = JSON.parse(rawStr) as Partial<PersistedData>;
       if (parsed && Array.isArray(parsed.students)) {
-        const mods =
-          Array.isArray(parsed.customModules) && parsed.customModules.length > 0
-            ? parsed.customModules
-            : cloneDeep(DEFAULT_MODULES);
+        const hasCustom =
+          Array.isArray(parsed.customModules) && parsed.customModules.length > 0;
+        const mods = hasCustom
+          ? mergeModulesWithDefaults(parsed.customModules, cloneDeep(DEFAULT_MODULES))
+          : cloneDeep(DEFAULT_MODULES);
         const uiMerged: AppUiState = {
           ...DEFAULT_UI,
           ...(parsed.ui || {}),
@@ -154,10 +165,7 @@ function loadInitialPersisted(): {
               : DEFAULT_ENV_ENDPOINT,
           students: parsed.students.map((st) => normalizeStudent(st, mods)),
           session: parsed.session ?? null,
-          customModules:
-            Array.isArray(parsed.customModules) && parsed.customModules.length > 0
-              ? parsed.customModules
-              : null,
+          customModules: hasCustom ? mods : null,
           customRewards:
             Array.isArray(parsed.customRewards) && parsed.customRewards.length > 0
               ? parsed.customRewards
@@ -196,6 +204,26 @@ function mergeStudentProtectingLocks(
   if (!local) return normCloud;
   const normLocal = normalizeStudent(local, modules);
 
+  const mergedStages: Record<string, StageProgress> = { ...normCloud.progress.stages };
+  Object.entries(normLocal.progress.stages).forEach(([sid, lSt]) => {
+    const cSt = mergedStages[sid];
+    if (!cSt) {
+      mergedStages[sid] = lSt;
+      return;
+    }
+    if (cSt.done && lSt.done) {
+      const cVer = cSt.completedVersion ?? 1;
+      const lVer = lSt.completedVersion ?? 1;
+      if (lVer > cVer) {
+        mergedStages[sid] = {
+          ...cSt,
+          completedVersion: lVer,
+          completedAt: lSt.completedAt || cSt.completedAt
+        };
+      }
+    }
+  });
+
   const mergedChecks: Record<string, ModuleCheck> = { ...normCloud.progress.moduleChecks };
   modules.forEach((m) => {
     const lChk = normLocal.progress.moduleChecks[m.id];
@@ -228,7 +256,7 @@ function mergeStudentProtectingLocks(
   return {
     ...normCloud,
     progress: {
-      stages: normCloud.progress.stages,
+      stages: mergedStages,
       moduleChecks: mergedChecks
     }
   };
@@ -444,7 +472,9 @@ export const useAppStore = create<AppStore>((set, get) => {
 
     getModules: () => {
       const cm = get().customModules;
-      return Array.isArray(cm) && cm.length > 0 ? cm : DEFAULT_MODULES;
+      return Array.isArray(cm) && cm.length > 0
+        ? mergeModulesWithDefaults(cm, DEFAULT_MODULES)
+        : DEFAULT_MODULES;
     },
 
     getActiveStudent: () => {
@@ -549,8 +579,19 @@ export const useAppStore = create<AppStore>((set, get) => {
     setHouseModal: (modal) => commitUi({ activeHouseModal: modal }),
 
     openModuleOverlay: (moduleId, stageId) => {
-      const mod = get().getModules().find((m) => m.id === moduleId) || get().getModules()[0];
-      const targetStage = stageId || mod.stages[0]?.id || 'CHECKPOINT';
+      const modules = get().getModules();
+      const mod = modules.find((m) => m.id === moduleId) || modules[0];
+      const activeStudent = get().getActiveStudent();
+      let targetStage = stageId;
+      if (!targetStage && activeStudent) {
+        const pending = getModulePendingUpdates(activeStudent, mod, modules);
+        if (pending.length > 0) {
+          targetStage = pending[0].stage.id;
+        }
+      }
+      if (!targetStage) {
+        targetStage = mod.stages[0]?.id || 'CHECKPOINT';
+      }
       commitUi({
         activeHouseModal: 'module',
         activeModuleId: mod.id,
@@ -758,7 +799,11 @@ export const useAppStore = create<AppStore>((set, get) => {
     },
 
     toggleStageDone: (studentId, stageId, isProduct = false) => {
-      let nowDone = false;
+      const mods = get().getModules();
+      const stageDef = mods.flatMap((m) => m.stages).find((s) => s.id === stageId);
+      const targetVer = stageDef?.contentVersion ?? 1;
+      let didDone = false;
+      let didUpdated = false;
       commitStudentUpdate(studentId, (st) => {
         const prev = st.progress.stages[stageId] || {
           done: false,
@@ -767,22 +812,50 @@ export const useAppStore = create<AppStore>((set, get) => {
           tryOuts: {},
           data: {}
         };
-        nowDone = !prev.done;
+        if (prev.done && targetVer > (prev.completedVersion ?? 1)) {
+          didUpdated = true;
+          return {
+            ...st,
+            progress: {
+              ...st.progress,
+              stages: {
+                ...st.progress.stages,
+                [stageId]: {
+                  ...prev,
+                  done: true,
+                  completedVersion: targetVer,
+                  completedAt: getNowTimeLabel()
+                }
+              }
+            }
+          };
+        }
+        const nowDone = !prev.done;
+        didDone = nowDone;
         return {
           ...st,
           progress: {
             ...st.progress,
             stages: {
               ...st.progress.stages,
-              [stageId]: { ...prev, done: nowDone }
+              [stageId]: {
+                ...prev,
+                done: nowDone,
+                completedVersion: nowDone ? targetVer : prev.completedVersion,
+                completedAt: nowDone ? getNowTimeLabel() : prev.completedAt
+              }
             }
           }
         };
       });
-      if (nowDone) {
+      if (didDone) {
         confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
         playGameSfx('success');
         get().addToast(`Stark! +${isProduct ? 100 : 50} XP!`, 'success');
+      } else if (didUpdated) {
+        confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
+        playGameSfx('success');
+        get().addToast('✨ Update abgeschlossen & gespeichert!', 'success');
       }
     },
 
@@ -792,7 +865,9 @@ export const useAppStore = create<AppStore>((set, get) => {
       if (!mod) return;
       const idx = mod.stages.findIndex((s) => s.id === currentStageId);
       const curStage = mod.stages[idx];
+      const targetVer = curStage?.contentVersion ?? 1;
       let newlyDone = false;
+      let newlyUpdated = false;
       commitStudentUpdate(studentId, (st) => {
         const prev = st.progress.stages[currentStageId] || {
           done: false,
@@ -802,13 +877,19 @@ export const useAppStore = create<AppStore>((set, get) => {
           data: {}
         };
         if (!prev.done) newlyDone = true;
+        else if (targetVer > (prev.completedVersion ?? 1)) newlyUpdated = true;
         return {
           ...st,
           progress: {
             ...st.progress,
             stages: {
               ...st.progress.stages,
-              [currentStageId]: { ...prev, done: true }
+              [currentStageId]: {
+                ...prev,
+                done: true,
+                completedVersion: targetVer,
+                completedAt: getNowTimeLabel()
+              }
             }
           }
         };
@@ -818,6 +899,13 @@ export const useAppStore = create<AppStore>((set, get) => {
         playGameSfx('success');
         get().addToast(
           `Etappe ${curStage.code} geschafft! +${curStage.isProduct ? 100 : 50} XP!`,
+          'success'
+        );
+      } else if (newlyUpdated && curStage) {
+        confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
+        playGameSfx('success');
+        get().addToast(
+          `✨ Update für Etappe ${curStage.code} abgeschlossen & gespeichert!`,
           'success'
         );
       }
@@ -1271,7 +1359,9 @@ export const useAppStore = create<AppStore>((set, get) => {
         tryOuts: ['Öffne das passende Programm auf deinem Windows-PC und arbeite sauber.'],
         basisTip: 'Frage bei Unklarheiten kurz deine Pultnachbarin oder deinen Pultnachbarn.',
         eaTask: 'Vertiefe deine Arbeit mit einer eigenen kreativen Idee.',
-        type: 'custom_task'
+        type: 'custom_task',
+        contentVersion: 1,
+        updateNote: 'Neue Aufgabe von Herrn Elsässer!'
       };
       mod.stages.push(newStage);
       set((state) => {
@@ -1419,10 +1509,19 @@ export const useAppStore = create<AppStore>((set, get) => {
         }
 
         const state = get();
-        const nextCustomModules =
-          Array.isArray(snap.settings?.customModules) && snap.settings.customModules.length > 0
-            ? snap.settings.customModules
-            : state.customModules;
+        const hasCloudCustom =
+          Array.isArray(snap.settings?.customModules) && snap.settings.customModules.length > 0;
+        const cloudClearedCustom =
+          snap.settings !== undefined &&
+          'customModules' in snap.settings &&
+          snap.settings.customModules === null;
+        const nextCustomModules = hasCloudCustom
+          ? mergeModulesWithDefaults(snap.settings!.customModules, cloneDeep(DEFAULT_MODULES))
+          : cloudClearedCustom
+            ? null
+            : state.customModules
+              ? mergeModulesWithDefaults(state.customModules, cloneDeep(DEFAULT_MODULES))
+              : null;
         const modules = nextCustomModules || DEFAULT_MODULES;
         const nextRewards =
           Array.isArray(snap.settings?.customRewards) && snap.settings.customRewards.length > 0

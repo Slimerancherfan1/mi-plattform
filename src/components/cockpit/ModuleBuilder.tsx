@@ -45,7 +45,7 @@ export function ModuleBuilder() {
 
   const updateStageField = (
     stageIdx: number,
-    field: 'title' | 'goal' | 'nathinTip' | 'eaTask',
+    field: 'title' | 'goal' | 'nathinTip' | 'eaTask' | 'updateNote',
     value: string
   ) => {
     setDraftMods((prev) =>
@@ -55,6 +55,30 @@ export function ModuleBuilder() {
               ...m,
               stages: m.stages.map((st, si) =>
                 si === stageIdx ? { ...st, [field]: value } : st
+              )
+            }
+          : m
+      )
+    );
+  };
+
+  const markStageUpdated = (stageIdx: number) => {
+    setDraftMods((prev) =>
+      prev.map((m, i) =>
+        i === bModIdx
+          ? {
+              ...m,
+              stages: m.stages.map((st, si) =>
+                si === stageIdx
+                  ? {
+                      ...st,
+                      contentVersion: (st.contentVersion || 1) + 1,
+                      updateNote:
+                        st.updateNote && st.updateNote.trim()
+                          ? st.updateNote
+                          : 'Aufgabe wurde aktualisiert – bitte kurz anschauen und abschliessen!'
+                    }
+                  : st
               )
             }
           : m
@@ -72,7 +96,9 @@ export function ModuleBuilder() {
             </h2>
             <p className="text-xs text-slate-500">
               Bearbeite Texte, Lernziele, Nathin-Tipps oder füge neue Etappen hinzu – Änderungen
-              gelten sofort für alle SuS!
+              gelten sofort für alle SuS! Klicke bei überarbeiteten Etappen auf «Als aktualisiert
+              markieren», damit auch Kinder, die schon weiter sind, den Hinweis sehen (alle
+              bisherigen Spielstände bleiben dabei erhalten).
             </p>
           </div>
           <button
@@ -154,21 +180,36 @@ export function ModuleBuilder() {
 
           {bMod.stages.map((st, idx) => (
             <div key={st.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-indigo-700">
-                  Etappe {st.code} {st.isProduct ? '🏆' : ''}
-                </span>
-                {st.type === 'custom_task' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black text-indigo-700">
+                    Etappe {st.code} {st.isProduct ? '🏆' : ''}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
+                    v{st.contentVersion || 1}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => deleteCustomStage(bMod.id, idx)}
-                    className="text-xs text-rose-600 hover:underline font-bold cursor-pointer"
+                    onClick={() => markStageUpdated(idx)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[11px] font-bold cursor-pointer transition"
                   >
-                    Löschen
+                    🔄 Als aktualisiert markieren (v{st.contentVersion || 1} → v
+                    {(st.contentVersion || 1) + 1})
                   </button>
-                ) : (
-                  <span className="text-[11px] text-slate-400">Standard-Etappe (editierbar)</span>
-                )}
+                  {st.type === 'custom_task' ? (
+                    <button
+                      type="button"
+                      onClick={() => deleteCustomStage(bMod.id, idx)}
+                      className="text-xs text-rose-600 hover:underline font-bold cursor-pointer"
+                    >
+                      Löschen
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">Standard-Etappe (editierbar)</span>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -214,6 +255,18 @@ export function ModuleBuilder() {
                     value={st.eaTask || ''}
                     onChange={(e) => updateStageField(idx, 'eaTask', e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-amber-800 mb-0.5">
+                    ✨ Hinweis für SuS bei Neu/Update (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={st.updateNote || ''}
+                    onChange={(e) => updateStageField(idx, 'updateNote', e.target.value)}
+                    placeholder="z. B. Neue Zusatzaufgabe zur Sicherheit hinzugefügt!"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 bg-amber-50/40"
                   />
                 </div>
               </div>

@@ -2,6 +2,8 @@ import { Compass, Navigation, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { Student } from '../../types/state';
 import {
+  getAllStudentPendingUpdates,
+  getModulePendingUpdates,
   getModuleStarCount,
   getModuleStats,
   getStudentOverallPercent,
@@ -23,6 +25,7 @@ export function QuickMenuModal({ student }: { student: Student }) {
   const pct = getStudentOverallPercent(student, modules);
   const stars = getStudentTotalStars(student, modules);
   const xpInfo = getStudentXpAndRank(student, modules);
+  const allPending = getAllStudentPendingUpdates(student, modules, moduleAccess);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -77,11 +80,36 @@ export function QuickMenuModal({ student }: { student: Student }) {
           </div>
         </div>
 
+        {allPending.length > 0 && (
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-orange-300 space-y-2.5">
+            <div className="text-xs font-black uppercase tracking-wider text-orange-800">
+              ✨ Neu oder aktualisiert seit deinem letzten Besuch ({allPending.length})
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {allPending.map((u) => (
+                <button
+                  key={u.stage.id}
+                  type="button"
+                  onClick={() => openModuleOverlay(u.mod.id, u.stage.id)}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-orange-100 border border-orange-300 text-orange-950 text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                >
+                  <span>{u.kind === 'updated' ? '🔄' : '✨'}</span>
+                  <span>
+                    M{u.mod.number} · {u.stage.code}{' '}
+                    {u.stage.title.replace('🏆 Modul-Produkt: ', '')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {modules.map((m, idx) => {
             const unlocked = isModuleUnlocked(student, idx, modules, moduleAccess);
             const stats = getModuleStats(student, m);
             const modStars = getModuleStarCount(student, m);
+            const modPending = unlocked ? getModulePendingUpdates(student, m, modules) : [];
             const mpct = stats.total ? Math.round((stats.done / stats.total) * 100) : 0;
             const isl = BASE_MOD_ISLANDS[idx];
 
@@ -91,9 +119,11 @@ export function QuickMenuModal({ student }: { student: Student }) {
                 className={`rounded-2xl border-2 p-3.5 flex flex-col justify-between gap-2.5 ${
                   !unlocked
                     ? 'border-slate-200 bg-slate-50 opacity-75'
-                    : stats.check.status === 'approved'
-                      ? 'border-emerald-300 bg-emerald-50/30'
-                      : 'border-indigo-200 bg-white'
+                    : modPending.length > 0
+                      ? 'border-orange-400 bg-orange-50/40 ring-2 ring-orange-200'
+                      : stats.check.status === 'approved'
+                        ? 'border-emerald-300 bg-emerald-50/30'
+                        : 'border-indigo-200 bg-white'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -103,11 +133,18 @@ export function QuickMenuModal({ student }: { student: Student }) {
                     </div>
                     <div className="text-sm font-black text-slate-900">{m.title}</div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-sm shrink-0">
-                    <span className={modStars.star1 ? 'text-amber-400' : 'text-slate-300'}>★</span>
-                    <span className={modStars.star2 ? 'text-amber-400' : 'text-slate-300'}>★</span>
-                    <span className={modStars.star3 ? 'text-amber-400' : 'text-slate-300'}>★</span>
-                  </span>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-sm">
+                      <span className={modStars.star1 ? 'text-amber-400' : 'text-slate-300'}>★</span>
+                      <span className={modStars.star2 ? 'text-amber-400' : 'text-slate-300'}>★</span>
+                      <span className={modStars.star3 ? 'text-amber-400' : 'text-slate-300'}>★</span>
+                    </span>
+                    {modPending.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-lg bg-orange-500 text-white text-[10px] font-black">
+                        ✨ {modPending.length} Neu/Update
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -120,7 +157,11 @@ export function QuickMenuModal({ student }: { student: Student }) {
                   <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                     <div
                       className={`h-full ${
-                        stats.check.status === 'approved' ? 'bg-emerald-500' : 'bg-indigo-600'
+                        modPending.length > 0
+                          ? 'bg-orange-500'
+                          : stats.check.status === 'approved'
+                            ? 'bg-emerald-500'
+                            : 'bg-indigo-600'
                       }`}
                       style={{ width: `${mpct}%` }}
                     />
@@ -131,14 +172,25 @@ export function QuickMenuModal({ student }: { student: Student }) {
                   <button
                     type="button"
                     disabled={!unlocked}
-                    onClick={() => openModuleOverlay(m.id)}
+                    onClick={() =>
+                      openModuleOverlay(
+                        m.id,
+                        modPending.length > 0 ? modPending[0].stage.id : undefined
+                      )
+                    }
                     className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition ${
                       !unlocked
                         ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                        : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                        : modPending.length > 0
+                          ? 'bg-orange-500 hover:bg-orange-600 text-white cursor-pointer'
+                          : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
                     }`}
                   >
-                    {!unlocked ? '🔒 Gesperrt (LP-Check)' : '🚀 Modul direkt starten →'}
+                    {!unlocked
+                      ? '🔒 Gesperrt (LP-Check)'
+                      : modPending.length > 0
+                        ? '✨ Neue/aktualisierte Aufgabe öffnen →'
+                        : '🚀 Modul direkt starten →'}
                   </button>
                   {unlocked && isl && (
                     <button

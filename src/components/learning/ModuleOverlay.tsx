@@ -4,7 +4,7 @@ import { STAGE_TAKEAWAYS } from '../../data/takeaways';
 import { speakGerman, stopSpeaking } from '../../services/speech';
 import { useAppStore } from '../../store/useAppStore';
 import type { Student } from '../../types/state';
-import { getModuleStarCount, getModuleStats } from '../../utils/progress';
+import { getModuleStarCount, getModuleStats, getStageUpdateState } from '../../utils/progress';
 import { StarArena } from '../arena/StarArena';
 import { ScreenshotShowcase } from './screenshots/InteractiveScreenshots';
 import { StageWidgetRenderer } from './widgets/StageWidgetRenderer';
@@ -42,6 +42,9 @@ export function ModuleOverlay({ student }: { student: Student }) {
         activeMod.stages.findIndex((s) => s.id === activeStageId)
       );
   const activeStage = isCheckpointTab ? null : activeMod.stages[activeStageIdx];
+  const activeUpdateKind = activeStage
+    ? getStageUpdateState(student, activeMod, activeStage, modules)
+    : 'normal';
   const stageState = activeStage
     ? student.progress.stages?.[activeStage.id] || {
         done: false,
@@ -97,6 +100,7 @@ export function ModuleOverlay({ student }: { student: Student }) {
             {activeMod.stages.map((st, idx) => {
               const stDone = student.progress.stages?.[st.id]?.done;
               const isSel = !isCheckpointTab && st.id === activeStage?.id;
+              const updateKind = getStageUpdateState(student, activeMod, st, modules);
               return (
                 <button
                   key={st.id}
@@ -105,17 +109,41 @@ export function ModuleOverlay({ student }: { student: Student }) {
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer ${
                     isSel
                       ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : stDone
-                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
-                        : st.isProduct
-                          ? 'bg-amber-50 text-amber-950 border-amber-200 hover:bg-amber-100'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      : updateKind === 'updated'
+                        ? 'bg-orange-50 text-orange-950 border-orange-400 hover:bg-orange-100 ring-1 ring-orange-300'
+                        : updateKind === 'new'
+                          ? 'bg-fuchsia-50 text-fuchsia-950 border-fuchsia-300 hover:bg-fuchsia-100 ring-1 ring-fuchsia-200'
+                          : stDone
+                            ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
+                            : st.isProduct
+                              ? 'bg-amber-50 text-amber-950 border-amber-200 hover:bg-amber-100'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  <span>{stDone ? '✅' : st.isProduct ? '🏆' : `${idx + 1}.`}</span>
+                  <span>
+                    {updateKind === 'updated'
+                      ? '🔄'
+                      : updateKind === 'new'
+                        ? '✨'
+                        : stDone
+                          ? '✅'
+                          : st.isProduct
+                            ? '🏆'
+                            : `${idx + 1}.`}
+                  </span>
                   <span>
                     {st.code} {st.title.replace('🏆 Modul-Produkt: ', '')}
                   </span>
+                  {updateKind === 'updated' && (
+                    <span className="px-1.5 py-0.5 rounded bg-orange-500 text-white text-[9px] font-black">
+                      UPDATE
+                    </span>
+                  )}
+                  {updateKind === 'new' && (
+                    <span className="px-1.5 py-0.5 rounded bg-fuchsia-600 text-white text-[9px] font-black">
+                      NEU
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -193,6 +221,41 @@ export function ModuleOverlay({ student }: { student: Student }) {
                       🦝 {activeMod.nathinIntro}
                     </p>
                   </div>
+                </div>
+              )}
+
+              {/* Hinweis bei neuer oder aktualisierter Etappe */}
+              {activeUpdateKind === 'updated' && (
+                <div className="p-4 rounded-2xl bg-orange-50 border-2 border-orange-300 text-orange-950 space-y-1">
+                  <div className="text-xs sm:text-sm font-black">
+                    🔄 Diese Etappe wurde aktualisiert!
+                  </div>
+                  {activeStage.updateNote && (
+                    <div className="text-xs sm:text-sm font-bold text-orange-900">
+                      {activeStage.updateNote}
+                    </div>
+                  )}
+                  <p className="text-xs text-orange-900">
+                    Dein bisheriger Spielstand und deine Eingaben bleiben gespeichert. Bearbeite
+                    das Neue und klicke unten auf «✨ Update abschliessen &amp; speichern»!
+                  </p>
+                </div>
+              )}
+
+              {activeUpdateKind === 'new' && (
+                <div className="p-4 rounded-2xl bg-fuchsia-50 border-2 border-fuchsia-300 text-fuchsia-950 space-y-1">
+                  <div className="text-xs sm:text-sm font-black">
+                    ✨ Neue Aufgabe hinzugekommen!
+                  </div>
+                  {activeStage.updateNote && (
+                    <div className="text-xs sm:text-sm font-bold text-fuchsia-900">
+                      {activeStage.updateNote}
+                    </div>
+                  )}
+                  <p className="text-xs text-fuchsia-900">
+                    Diese Etappe ist neu in diesem Modul – du kannst sie jetzt bearbeiten und extra
+                    XP &amp; Münzen sammeln!
+                  </p>
                 </div>
               )}
 
@@ -371,12 +434,18 @@ export function ModuleOverlay({ student }: { student: Student }) {
                       toggleStageDone(student.id, activeStage.id, activeStage.isProduct)
                     }
                     className={`px-4 py-2 rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      stageState.done
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-900 text-white border-slate-900 hover:bg-indigo-600'
+                      activeUpdateKind === 'updated'
+                        ? 'bg-orange-500 hover:bg-orange-600 text-white border-orange-500'
+                        : stageState.done
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-900 text-white border-slate-900 hover:bg-indigo-600'
                     }`}
                   >
-                    {stageState.done ? '✅ Als erledigt markiert' : 'Als erledigt markieren'}
+                    {activeUpdateKind === 'updated'
+                      ? '✨ Update abschliessen & speichern'
+                      : stageState.done
+                        ? '✅ Als erledigt markiert'
+                        : 'Als erledigt markieren'}
                   </button>
                 </div>
 
@@ -398,11 +467,19 @@ export function ModuleOverlay({ student }: { student: Student }) {
                       completeStageAndNext(student.id, activeMod.id, activeStage.id);
                       scrollTop();
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-extrabold text-xs sm:text-sm shadow-md cursor-pointer"
+                    className={`px-5 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md cursor-pointer text-white ${
+                      activeUpdateKind === 'updated'
+                        ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600'
+                        : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700'
+                    }`}
                   >
-                    {activeStageIdx + 1 < activeMod.stages.length
-                      ? 'Abschliessen & weiter zur nächsten Etappe →'
-                      : 'Abschliessen & ab in die 3-Sterne-Arena →'}
+                    {activeUpdateKind === 'updated'
+                      ? activeStageIdx + 1 < activeMod.stages.length
+                        ? '✨ Update abschliessen & weiter →'
+                        : '✨ Update abschliessen & zur 3-Sterne-Arena →'
+                      : activeStageIdx + 1 < activeMod.stages.length
+                        ? 'Abschliessen & weiter zur nächsten Etappe →'
+                        : 'Abschliessen & ab in die 3-Sterne-Arena →'}
                   </button>
                 </div>
               </div>

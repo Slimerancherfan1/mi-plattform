@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeacherTab } from '../../types/state';
 import {
+  getModulePendingUpdates,
   getModuleStats,
   getStatusLabel,
   getStudentOverallPercent,
@@ -336,6 +337,7 @@ export function TeacherCockpit() {
                             {modules.map((m) => {
                               const ms = getModuleStats(st, m);
                               const stBadge = getStatusLabel(ms.check.status);
+                              const pendingCount = getModulePendingUpdates(st, m, modules).length;
                               return (
                                 <td key={m.id} className="py-3 px-1.5 text-center">
                                   <button
@@ -359,6 +361,11 @@ export function TeacherCockpit() {
                                     <span className="text-[10px] text-slate-400">
                                       {ms.done}/{ms.total}
                                     </span>
+                                    {pendingCount > 0 && (
+                                      <span className="text-[9px] font-black text-orange-700 bg-orange-100 border border-orange-300 px-1.5 rounded-full">
+                                        ✨+{pendingCount}
+                                      </span>
+                                    )}
                                   </button>
                                 </td>
                               );

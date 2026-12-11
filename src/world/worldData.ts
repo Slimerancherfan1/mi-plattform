@@ -1,6 +1,11 @@
 import type { ModuleDef } from '../types/curriculum';
 import type { ModuleAccessMap, Student } from '../types/state';
-import { getModuleStarCount, getModuleStats, isModuleUnlocked } from '../utils/progress';
+import {
+  getModulePendingUpdates,
+  getModuleStarCount,
+  getModuleStats,
+  isModuleUnlocked
+} from '../utils/progress';
 
 export type BuildingStyle =
   | 'hub'
@@ -37,6 +42,7 @@ export interface BuildingSpec {
   actionType: PortalActionType;
   actionPayload: string | null;
   unlocked: boolean;
+  hasUpdates?: boolean;
   colRadius: number;
 }
 
@@ -291,6 +297,7 @@ export function buildWorldLayout(
     const stats = getModuleStats(student, mod);
     const stars = getModuleStarCount(student, mod);
     const starStr = `${stars.star1 ? '★' : '☆'}${stars.star2 ? '★' : '☆'}${stars.star3 ? '★' : '☆'}`;
+    const pending = unlocked ? getModulePendingUpdates(student, mod, modules) : [];
 
     islands.push({
       id: mod.id,
@@ -312,10 +319,15 @@ export function buildWorldLayout(
       wallCol: isl.wall,
       roofCol: isl.roof,
       signL1: `Insel ${mod.number}: ${shortT}`,
-      signL2: unlocked ? `${starStr} · ${stats.done}/${stats.total} Etappen` : '🔒 Gesperrt (LP-Check)',
+      signL2: !unlocked
+        ? '🔒 Gesperrt (LP-Check)'
+        : pending.length > 0
+          ? `✨ ${pending.length} NEU/UPDATE! · ${starStr}`
+          : `${starStr} · ${stats.done}/${stats.total} Etappen`,
       actionType: 'module',
       actionPayload: mod.id,
-      unlocked
+      unlocked,
+      hasUpdates: unlocked && pending.length > 0
     });
 
     if (unlocked) {

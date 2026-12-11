@@ -12,6 +12,8 @@ export interface StageProgress {
   eaText: string;
   tryOuts: Record<number | string, boolean>;
   data: Record<string, any>;
+  completedVersion?: number;
+  completedAt?: string;
 }
 
 export interface RubricScores {

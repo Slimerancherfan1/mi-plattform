@@ -1,12 +1,139 @@
 import { MODULE_EXAMS } from '../data/exams';
 import { createDefaultAvatar } from '../data/initialStudents';
 import { MODULE_BADGES, SHOP_OUTFITS } from '../data/shop';
-import type { ModuleBadge, ModuleDef } from '../types/curriculum';
+import type { ModuleBadge, ModuleDef, StageDef } from '../types/curriculum';
 import type { ModuleAccessMap, ModuleCheck, Student, StudentAvatar } from '../types/state';
+
+export type StageUpdateKind = 'normal' | 'new' | 'updated';
+
+export interface PendingStageUpdate {
+  mod: ModuleDef;
+  stage: StageDef;
+  kind: 'new' | 'updated';
+  note?: string;
+}
 
 export const TEACHER_PIN = '5526';
 export const STORAGE_KEY = 'mi_inform21_plaenke_v7';
 export const LEGACY_STORAGE_KEY = 'mi_inform21_plaenke_v6';
+
+export function mergeModulesWithDefaults(
+  customModules: ModuleDef[] | null | undefined,
+  defaultModules: ModuleDef[]
+): ModuleDef[] {
+  if (!Array.isArray(customModules) || customModules.length === 0) {
+    return defaultModules;
+  }
+
+  const custMap = new Map(customModules.map((m) => [m.id, m]));
+  const defaultIds = new Set(defaultModules.map((m) => m.id));
+
+  const merged: ModuleDef[] = defaultModules.map((defMod) => {
+    const custMod = custMap.get(defMod.id);
+    if (!custMod) return defMod;
+
+    const defStageMap = new Map(defMod.stages.map((s) => [s.id, s]));
+    const updatedStages = (custMod.stages || []).map((custSt) => {
+      const defSt = defStageMap.get(custSt.id);
+      if (defSt && (defSt.contentVersion ?? 1) > (custSt.contentVersion ?? 1)) {
+        return defSt;
+      }
+      return custSt;
+    });
+
+    const existingIds = new Set(updatedStages.map((s) => s.id));
+    const missingDefaultStages = defMod.stages.filter((s) => !existingIds.has(s.id));
+
+    if (missingDefaultStages.length > 0) {
+      let insertAt = updatedStages.length;
+      while (insertAt > 0 && updatedStages[insertAt - 1]?.type === 'custom_task') {
+        insertAt--;
+      }
+      updatedStages.splice(insertAt, 0, ...missingDefaultStages);
+    }
+
+    return {
+      ...custMod,
+      stages: updatedStages
+    };
+  });
+
+  customModules.forEach((cm) => {
+    if (!defaultIds.has(cm.id)) {
+      merged.push(cm);
+    }
+  });
+
+  return merged;
+}
+
+export function getStageUpdateState(
+  student: Student,
+  mod: ModuleDef,
+  stage: StageDef,
+  modules: ModuleDef[]
+): StageUpdateKind {
+  const st = student.progress.stages?.[stage.id];
+  const targetVer = stage.contentVersion ?? 1;
+  if (st?.done) {
+    const doneVer = st.completedVersion ?? 1;
+    return targetVer > doneVer ? 'updated' : 'normal';
+  }
+
+  const modIdx = modules.findIndex((m) => m.id === mod.id);
+  const modChk = student.progress.moduleChecks?.[mod.id];
+  const modAlreadyFinished = modChk?.status === 'approved' || modChk?.status === 'waiting';
+  const hasProgressInLaterModule =
+    modIdx >= 0 &&
+    modules.slice(modIdx + 1).some(
+      (later) =>
+        later.stages.some((ls) => Boolean(student.progress.stages?.[ls.id]?.done)) ||
+        student.progress.moduleChecks?.[later.id]?.status === 'approved' ||
+        student.progress.moduleChecks?.[later.id]?.status === 'waiting'
+    );
+  const hasDoneOtherInSameMod = mod.stages.some(
+    (other) => other.id !== stage.id && Boolean(student.progress.stages?.[other.id]?.done)
+  );
+  const explicitlyMarkedNew =
+    Boolean(stage.updateNote && stage.updateNote.trim()) || targetVer > 1;
+
+  if (
+    modAlreadyFinished ||
+    hasProgressInLaterModule ||
+    (explicitlyMarkedNew && hasDoneOtherInSameMod)
+  ) {
+    return 'new';
+  }
+  return 'normal';
+}
+
+export function getModulePendingUpdates(
+  student: Student,
+  mod: ModuleDef,
+  modules: ModuleDef[]
+): PendingStageUpdate[] {
+  const res: PendingStageUpdate[] = [];
+  mod.stages.forEach((stage) => {
+    const kind = getStageUpdateState(student, mod, stage, modules);
+    if (kind === 'new' || kind === 'updated') {
+      res.push({ mod, stage, kind, note: stage.updateNote });
+    }
+  });
+  return res;
+}
+
+export function getAllStudentPendingUpdates(
+  student: Student,
+  modules: ModuleDef[],
+  moduleAccess?: ModuleAccessMap
+): PendingStageUpdate[] {
+  const all: PendingStageUpdate[] = [];
+  modules.forEach((mod, idx) => {
+    if (!isModuleUnlocked(student, idx, modules, moduleAccess)) return;
+    all.push(...getModulePendingUpdates(student, mod, modules));
+  });
+  return all;
+}
 
 export function ensureStudentAvatar(student: Student): StudentAvatar {
   if (!student.avatar) {

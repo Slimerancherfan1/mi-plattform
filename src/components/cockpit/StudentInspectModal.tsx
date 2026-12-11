@@ -5,6 +5,7 @@ import { useAppStore } from '../../store/useAppStore';
 import type { RubricScores } from '../../types/state';
 import {
   calcChGrade,
+  getStageUpdateState,
   getStatusLabel,
   getStudentOverallPercent,
   getStudentTotalStars
@@ -263,11 +264,13 @@ export function StudentInspectModal({
               eaText: '',
               data: {}
             };
+            const updateKind = getStageUpdateState(student, mod, st, modules);
             const d = ss.data || {};
             const entries = Object.entries(d).filter(
               ([k, v]) =>
                 !skipKeys.has(k) &&
                 v !== '' &&
+                v !== false &&
                 v !== null &&
                 v !== undefined &&
                 !(Array.isArray(v) && v.length === 0)
@@ -293,8 +296,17 @@ export function StudentInspectModal({
                   <span className="text-xs font-bold">
                     {st.code} {st.title}
                   </span>
-                  <span className="text-xs font-semibold shrink-0">
-                    {ss.done ? '✅ Erledigt' : 'Offen'} · {thumbMap[ss.thumb || '']}
+                  <span className="text-xs font-semibold shrink-0 flex items-center gap-1.5">
+                    {updateKind === 'updated' ? (
+                      <span className="text-orange-700 font-bold">
+                        🔄 Update offen (v{ss.completedVersion || 1} → v{st.contentVersion || 1})
+                      </span>
+                    ) : updateKind === 'new' ? (
+                      <span className="text-fuchsia-700 font-bold">✨ Neu (offen)</span>
+                    ) : (
+                      <span>{ss.done ? '✅ Erledigt' : 'Offen'}</span>
+                    )}
+                    <span>· {thumbMap[ss.thumb || '']}</span>
                   </span>
                 </div>
 
